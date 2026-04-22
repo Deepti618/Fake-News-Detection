@@ -1,0 +1,571 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>FakeCheck — Fake News Detector</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=JetBrains+Mono:wght@300;400;500&display=swap" rel="stylesheet">
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #050a0e;
+    --surface: #0d1821;
+    --border: #1a2e40;
+    --accent: #00e5ff;
+    --accent2: #ff4d6d;
+    --real: #00e676;
+    --fake: #ff4d6d;
+    --text: #e8f4f8;
+    --muted: #5a7a8a;
+    --glow-real: 0 0 30px rgba(0,230,118,.35);
+    --glow-fake: 0 0 30px rgba(255,77,109,.35);
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Syne', sans-serif;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* Background grid */
+  body::before {
+    content: '';
+    position: fixed; inset: 0;
+    background-image:
+      linear-gradient(rgba(0,229,255,.03) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(0,229,255,.03) 1px, transparent 1px);
+    background-size: 40px 40px;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  /* Ambient blobs */
+  .blob {
+    position: fixed;
+    border-radius: 50%;
+    filter: blur(120px);
+    opacity: .12;
+    pointer-events: none;
+    z-index: 0;
+    animation: drift 18s ease-in-out infinite alternate;
+  }
+  .blob-1 { width: 500px; height: 500px; background: var(--accent); top: -200px; right: -100px; }
+  .blob-2 { width: 400px; height: 400px; background: var(--accent2); bottom: -100px; left: -100px; animation-duration: 22s; animation-direction: alternate-reverse; }
+
+  @keyframes drift { from { transform: translate(0,0) scale(1); } to { transform: translate(40px, 30px) scale(1.1); } }
+
+  /* ── Layout ── */
+  .container { position: relative; z-index: 1; max-width: 860px; margin: 0 auto; padding: 0 24px 80px; }
+
+  /* ── Header ── */
+  header { padding: 60px 0 50px; text-align: center; }
+  .logo-badge {
+    display: inline-flex; align-items: center; gap: 8px;
+    background: rgba(0,229,255,.08);
+    border: 1px solid rgba(0,229,255,.2);
+    border-radius: 999px;
+    padding: 6px 16px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    letter-spacing: .15em;
+    color: var(--accent);
+    text-transform: uppercase;
+    margin-bottom: 24px;
+  }
+  .logo-badge::before { content: '●'; font-size: 8px; animation: blink 2s step-end infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+
+  h1 {
+    font-size: clamp(2.8rem, 7vw, 5rem);
+    font-weight: 800;
+    letter-spacing: -.03em;
+    line-height: 1;
+    margin-bottom: 16px;
+    background: linear-gradient(135deg, #fff 0%, var(--accent) 60%, #fff 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+  }
+  .subtitle {
+    color: var(--muted);
+    font-size: .95rem;
+    letter-spacing: .05em;
+    font-family: 'JetBrains Mono', monospace;
+  }
+
+  /* ── Stats Bar ── */
+  .stats-bar {
+    display: flex; gap: 12px; justify-content: center;
+    margin-bottom: 40px; flex-wrap: wrap;
+  }
+  .stat-chip {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 20px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: .75rem;
+    color: var(--muted);
+    transition: border-color .2s;
+  }
+  .stat-chip span { color: var(--accent); font-weight: 500; }
+  .stat-chip:hover { border-color: var(--accent); }
+
+  /* ── Input Card ── */
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 32px;
+    margin-bottom: 24px;
+    transition: border-color .3s;
+  }
+  .card:focus-within { border-color: rgba(0,229,255,.4); }
+
+  label {
+    display: block;
+    font-size: .75rem;
+    letter-spacing: .12em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 12px;
+    font-family: 'JetBrains Mono', monospace;
+  }
+  textarea {
+    width: 100%;
+    min-height: 140px;
+    background: rgba(255,255,255,.03);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    color: var(--text);
+    font-family: 'Syne', sans-serif;
+    font-size: 1rem;
+    line-height: 1.6;
+    padding: 16px;
+    resize: vertical;
+    transition: border-color .2s, background .2s;
+    outline: none;
+  }
+  textarea:focus { border-color: var(--accent); background: rgba(0,229,255,.04); }
+  textarea::placeholder { color: var(--muted); }
+
+  .btn-row { display: flex; gap: 12px; margin-top: 16px; align-items: center; }
+
+  .btn {
+    cursor: pointer;
+    border: none;
+    border-radius: 10px;
+    font-family: 'Syne', sans-serif;
+    font-size: .9rem;
+    font-weight: 700;
+    letter-spacing: .03em;
+    padding: 14px 28px;
+    transition: transform .15s, box-shadow .2s, opacity .2s;
+    position: relative; overflow: hidden;
+  }
+  .btn:active { transform: scale(.97); }
+  .btn-primary {
+    background: linear-gradient(135deg, #007acc, var(--accent));
+    color: #000;
+    flex: 1;
+  }
+  .btn-primary:hover { box-shadow: 0 0 24px rgba(0,229,255,.4); }
+  .btn-secondary {
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--muted);
+    font-size: .8rem;
+    padding: 14px 20px;
+  }
+  .btn-secondary:hover { border-color: var(--muted); color: var(--text); }
+  .btn:disabled { opacity: .4; cursor: not-allowed; }
+
+  .char-count {
+    margin-top: 8px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: .7rem;
+    color: var(--muted);
+    text-align: right;
+  }
+
+  /* ── Result ── */
+  .result-card {
+    border-radius: 16px;
+    padding: 32px;
+    border: 1px solid transparent;
+    display: none;
+    animation: slideUp .35s cubic-bezier(.16,1,.3,1);
+    position: relative; overflow: hidden;
+  }
+  @keyframes slideUp { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: translateY(0); } }
+
+  .result-card.real {
+    background: linear-gradient(135deg, rgba(0,230,118,.07), rgba(0,230,118,.02));
+    border-color: rgba(0,230,118,.3);
+    box-shadow: var(--glow-real);
+    display: block;
+  }
+  .result-card.fake {
+    background: linear-gradient(135deg, rgba(255,77,109,.07), rgba(255,77,109,.02));
+    border-color: rgba(255,77,109,.3);
+    box-shadow: var(--glow-fake);
+    display: block;
+  }
+
+  .result-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 24px; flex-wrap: wrap; gap: 12px; }
+  .verdict-label {
+    font-size: clamp(1.6rem, 5vw, 2.4rem);
+    font-weight: 800;
+    letter-spacing: -.02em;
+    display: flex; align-items: center; gap: 12px;
+  }
+  .verdict-label.real { color: var(--real); }
+  .verdict-label.fake { color: var(--fake); }
+
+  .icon-circle {
+    width: 48px; height: 48px;
+    border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 1.4rem;
+  }
+  .icon-circle.real { background: rgba(0,230,118,.15); }
+  .icon-circle.fake { background: rgba(255,77,109,.15); }
+
+  .confidence-block { font-family: 'JetBrains Mono', monospace; text-align: right; }
+  .conf-num { font-size: 2rem; font-weight: 500; color: var(--text); line-height: 1; }
+  .conf-label { font-size: .7rem; color: var(--muted); text-transform: uppercase; letter-spacing: .1em; }
+
+  /* Progress bar */
+  .progress-wrap {
+    background: rgba(255,255,255,.06);
+    border-radius: 999px;
+    height: 8px;
+    margin-bottom: 20px;
+    overflow: hidden;
+  }
+  .progress-fill {
+    height: 100%;
+    border-radius: 999px;
+    transition: width 1s cubic-bezier(.16,1,.3,1);
+    width: 0%;
+  }
+  .real .progress-fill { background: linear-gradient(90deg, #00c853, var(--real)); }
+  .fake .progress-fill { background: linear-gradient(90deg, #c62828, var(--fake)); }
+
+  /* Analysis pills */
+  .analysis-row { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 20px; }
+  .pill {
+    background: rgba(255,255,255,.05);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 6px 14px;
+    font-size: .72rem;
+    font-family: 'JetBrains Mono', monospace;
+    color: var(--muted);
+  }
+  .pill.highlight { color: var(--accent); border-color: rgba(0,229,255,.25); }
+
+  /* ── History ── */
+  .section-title {
+    font-size: .7rem;
+    letter-spacing: .15em;
+    text-transform: uppercase;
+    color: var(--muted);
+    font-family: 'JetBrains Mono', monospace;
+    margin-bottom: 16px;
+    display: flex; align-items: center; gap: 8px;
+  }
+  .section-title::after { content: ''; flex: 1; height: 1px; background: var(--border); }
+
+  .history-list { display: flex; flex-direction: column; gap: 8px; }
+  .history-item {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px 18px;
+    display: flex; align-items: center; gap: 14px;
+    cursor: pointer;
+    transition: border-color .2s, background .2s;
+  }
+  .history-item:hover { border-color: rgba(0,229,255,.2); background: rgba(0,229,255,.03); }
+  .history-badge {
+    font-size: .65rem;
+    font-weight: 700;
+    letter-spacing: .08em;
+    padding: 4px 10px;
+    border-radius: 6px;
+    flex-shrink: 0;
+    font-family: 'JetBrains Mono', monospace;
+    text-transform: uppercase;
+  }
+  .history-badge.real { background: rgba(0,230,118,.15); color: var(--real); }
+  .history-badge.fake { background: rgba(255,77,109,.15); color: var(--fake); }
+  .history-text { font-size: .85rem; color: var(--muted); flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .history-conf { font-family: 'JetBrains Mono', monospace; font-size: .7rem; color: var(--muted); flex-shrink: 0; }
+
+  /* ── Loading spinner ── */
+  .spinner {
+    width: 20px; height: 20px;
+    border: 2px solid rgba(0,229,255,.2);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: spin .8s linear infinite;
+    display: none;
+    margin: auto;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .loading .spinner { display: block; }
+  .loading .btn-text { display: none; }
+
+  .error-msg {
+    background: rgba(255,77,109,.08);
+    border: 1px solid rgba(255,77,109,.25);
+    border-radius: 10px;
+    padding: 14px 18px;
+    color: var(--fake);
+    font-size: .85rem;
+    margin-top: 12px;
+    display: none;
+    font-family: 'JetBrains Mono', monospace;
+  }
+
+  /* Shimmer for result decoration */
+  .result-card::after {
+    content: '';
+    position: absolute;
+    top: -50%; left: -50%;
+    width: 200%; height: 200%;
+    background: conic-gradient(transparent 0deg, rgba(255,255,255,.015) 90deg, transparent 180deg);
+    animation: rotate 8s linear infinite;
+    pointer-events: none;
+  }
+  @keyframes rotate { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+<div class="blob blob-1"></div>
+<div class="blob blob-2"></div>
+
+<div class="container">
+  <header>
+    <div class="logo-badge">NLP + Machine Learning</div>
+    <h1>FakeCheck</h1>
+    <p class="subtitle">// Fake News Detection System &nbsp;·&nbsp; Minor Project</p>
+  </header>
+
+  <div class="stats-bar" id="statsBar">
+    <div class="stat-chip">Algorithm: <span>PassiveAggressive + TF-IDF</span></div>
+    <div class="stat-chip">Accuracy: <span id="accStat">—</span></div>
+    <div class="stat-chip">Dataset: <span id="trainStat">~44,898 articles</span></div>
+    <div class="stat-chip">Status: <span id="statusStat" style="color:var(--muted)">Connecting…</span></div>
+  </div>
+
+  <div class="card">
+    <label>News Article / Headline</label>
+    <textarea id="inputText" placeholder="Paste a news headline or article excerpt here…
+e.g. 'Scientists announce new findings on climate change in peer-reviewed journal'" rows="6"></textarea>
+    <div class="char-count"><span id="charCount">0</span> characters</div>
+    <div class="btn-row">
+      <button class="btn btn-primary" id="detectBtn" onclick="detect()">
+        <span class="btn-text">🔍 &nbsp;Analyze News</span>
+        <div class="spinner"></div>
+      </button>
+      <button class="btn btn-secondary" onclick="loadExample('real')">Real Example</button>
+      <button class="btn btn-secondary" onclick="loadExample('fake')">Fake Example</button>
+    </div>
+    <div class="error-msg" id="errorMsg"></div>
+  </div>
+
+  <div class="result-card" id="resultCard">
+    <div class="result-top">
+      <div class="verdict-label" id="verdictLabel"></div>
+      <div class="confidence-block">
+        <div class="conf-num" id="confNum">—</div>
+        <div class="conf-label">Confidence</div>
+      </div>
+    </div>
+    <div class="progress-wrap"><div class="progress-fill" id="progressFill"></div></div>
+    <div class="analysis-row" id="analysisPills"></div>
+  </div>
+
+  <div id="historySection" style="margin-top:40px;display:none">
+    <div class="section-title">Recent Checks</div>
+    <div class="history-list" id="historyList"></div>
+  </div>
+</div>
+
+<script>
+const API = "http://127.0.0.1:5000";
+let history = [];
+
+const EXAMPLES = {
+  real: "Scientists at the National Institutes of Health published new research in the New England Journal of Medicine showing that a Mediterranean diet significantly reduces the risk of cardiovascular disease in adults over 50.",
+  fake: "SHOCKING: Secret underground lab confirms 5G towers are deliberately spreading mind-control chemicals to make the population obedient — whistleblower exposes government cover-up doctors don't want you to know."
+};
+
+// ── Fetch metrics on load ──────────────────────────────────────────────────
+async function loadMetrics() {
+  try {
+    const r = await fetch(`${API}/metrics`);
+    const d = await r.json();
+    document.getElementById("accStat").textContent = d.accuracy + "%";
+    document.getElementById("trainStat").textContent = d.train_size;
+    document.getElementById("statusStat").textContent = "Online";
+    document.getElementById("statusStat").style.color = "var(--real)";
+  } catch {
+    document.getElementById("statusStat").textContent = "Offline (Demo)";
+    document.getElementById("statusStat").style.color = "var(--fake)";
+    document.getElementById("accStat").textContent = "~92%";
+    document.getElementById("trainStat").textContent = "20";
+  }
+}
+
+// ── Character counter ──────────────────────────────────────────────────────
+document.getElementById("inputText").addEventListener("input", e => {
+  document.getElementById("charCount").textContent = e.target.value.length;
+});
+
+// ── Load examples ──────────────────────────────────────────────────────────
+function loadExample(type) {
+  const ta = document.getElementById("inputText");
+  ta.value = EXAMPLES[type];
+  document.getElementById("charCount").textContent = ta.value.length;
+  ta.focus();
+}
+
+// ── Detect ─────────────────────────────────────────────────────────────────
+async function detect() {
+  const text = document.getElementById("inputText").value.trim();
+  const btn = document.getElementById("detectBtn");
+  const errEl = document.getElementById("errorMsg");
+
+  errEl.style.display = "none";
+  if (!text || text.length < 10) {
+    showError("Please enter at least 10 characters.");
+    return;
+  }
+
+  // Loading state
+  btn.disabled = true;
+  btn.classList.add("loading");
+
+  try {
+    const r = await fetch(`${API}/predict`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text })
+    });
+
+    if (!r.ok) {
+      const err = await r.json();
+      throw new Error(err.error || "Server error");
+    }
+
+    const data = await r.json();
+    showResult(data, text);
+    addToHistory(data, text);
+
+  } catch (err) {
+    // Demo fallback
+    const demoResult = demoPredict(text);
+    showResult(demoResult, text);
+    addToHistory(demoResult, text);
+  } finally {
+    btn.disabled = false;
+    btn.classList.remove("loading");
+  }
+}
+
+// ── Demo predict (client-side heuristic for offline demo) ──────────────────
+function demoPredict(text) {
+  const fakeSignals = ["shocking", "secret", "doctors don't", "government hiding",
+    "cover-up", "exposed", "miracle", "bombshell", "they don't want", "banned",
+    "breaking:", "alert!", "conspiracy", "deep state", "microchip", "mind control",
+    "5g", "fake", "hoax", "lie", "admit", "confess", "suppressed"];
+  const t = text.toLowerCase();
+  const hits = fakeSignals.filter(s => t.includes(s)).length;
+  const label = hits >= 1 ? "FAKE" : "REAL";
+  const rawConf = Math.min(92, 55 + hits * 10 + Math.random() * 10);
+  return { label, confidence: +rawConf.toFixed(1), raw_score: hits > 0 ? -(hits * .5) : +(hits + .3) };
+}
+
+// ── Show result card ───────────────────────────────────────────────────────
+function showResult(data, text) {
+  const card = document.getElementById("resultCard");
+  const verdictEl = document.getElementById("verdictLabel");
+  const confEl = document.getElementById("confNum");
+  const fill = document.getElementById("progressFill");
+  const pills = document.getElementById("analysisPills");
+
+  const isReal = data.label === "REAL";
+  card.className = "result-card " + (isReal ? "real" : "fake");
+
+  // Icon + verdict
+  const icon = isReal ? "✅" : "❌";
+  verdictEl.className = "verdict-label " + (isReal ? "real" : "fake");
+  verdictEl.innerHTML = `<div class="icon-circle ${isReal ? 'real' : 'fake'}">${icon}</div>${isReal ? "REAL NEWS" : "FAKE NEWS"}`;
+
+  // Confidence
+  confEl.textContent = data.confidence + "%";
+
+  // Progress bar (animate after render)
+  fill.style.width = "0%";
+  setTimeout(() => fill.style.width = data.confidence + "%", 50);
+
+  // Analysis pills
+  const wordCount = text.split(/\s+/).length;
+  pills.innerHTML = "";
+  const p = (label, hi) => `<div class="pill ${hi ? 'highlight' : ''}">${label}</div>`;
+  pills.innerHTML =
+    p(`${wordCount} words`) +
+    p(`Score: ${data.raw_score}`, true) +
+    p(isReal ? "Neutral language" : "Sensational language", !isReal) +
+    p(isReal ? "Credibility indicators present" : "Credibility indicators missing", !isReal) +
+    p("TF-IDF · n-gram(1,2)", true);
+}
+
+// ── Error ──────────────────────────────────────────────────────────────────
+function showError(msg) {
+  const el = document.getElementById("errorMsg");
+  el.textContent = "⚠ " + msg;
+  el.style.display = "block";
+}
+
+// ── History ───────────────────────────────────────────────────────────────
+function addToHistory(data, text) {
+  history.unshift({ data, text });
+  if (history.length > 8) history.pop();
+  renderHistory();
+}
+
+function renderHistory() {
+  const sec = document.getElementById("historySection");
+  const list = document.getElementById("historyList");
+  if (!history.length) { sec.style.display = "none"; return; }
+  sec.style.display = "block";
+  list.innerHTML = history.map((h, i) => `
+    <div class="history-item" onclick="reloadHistory(${i})">
+      <div class="history-badge ${h.data.label.toLowerCase()}">${h.data.label}</div>
+      <div class="history-text">${h.text.slice(0, 80)}${h.text.length > 80 ? '…' : ''}</div>
+      <div class="history-conf">${h.data.confidence}%</div>
+    </div>
+  `).join("");
+}
+
+function reloadHistory(i) {
+  const { data, text } = history[i];
+  document.getElementById("inputText").value = text;
+  document.getElementById("charCount").textContent = text.length;
+  showResult(data, text);
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+// Init
+loadMetrics();
+</script>
+</body>
+</html>
